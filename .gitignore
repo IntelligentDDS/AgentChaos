@@ -1,18 +1,30 @@
-*.egg-info
-*.DS_Store
-uv.lock
-__pycache__
-config.yaml
-*.env
+# Credentials and local configuration
+.env
 **/.env
-build
-*.pyc
+
+# Python environments and caches
 .venv/
-.deepeval/
-.vscode/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Generated experiment data
 results/
-llmqa
-all_backup/
-results_bak*
-results*
-llm
+results_all/
+results_paper/
+paper_outputs/
+datasets/data_cached/
+datasets/fault_injected/
+
+# Tool, editor, and submission state
+.claude/
+.omc/
+.vscode/
+.deepeval/
+.DS_Store
+ARTIFACT_METADATA.md
+
+# Generated logs and archives
+*.log
+*.zip

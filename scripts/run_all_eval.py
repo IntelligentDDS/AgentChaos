@@ -38,8 +38,22 @@ EVAL_METHOD = {
     "APPS": "code",
     "MMLU-Pro": "mcq",
     "MATH": "math",
-    # "SWE-bench_Pro": "swe",
+    # "SWE-bench_Pro": "swe",  # off by default; enable transiently via EVAL_EXTRA_DATASETS.
 }
+# Opt-in extra datasets via env, e.g. EVAL_EXTRA_DATASETS="SWE-bench_Pro:swe,Foo:code".
+# When the env is unset the mapping is unchanged, so default behavior is identical.
+_extra = os.getenv("EVAL_EXTRA_DATASETS", "").strip()
+if _extra:
+    for _pair in _extra.split(","):
+        _pair = _pair.strip()
+        if not _pair:
+            continue
+        if ":" not in _pair:
+            logger.warning(f"EVAL_EXTRA_DATASETS entry missing ':' method — skipping {_pair!r}")
+            continue
+        _name, _method = (x.strip() for x in _pair.split(":", 1))
+        EVAL_METHOD[_name] = _method
+        logger.info(f"EVAL_EXTRA_DATASETS: enabled {_name!r} -> {_method!r}")
 # Shortcut sets derived from EVAL_METHOD (used in evaluate_one and load_dataset)
 CODE_DATASETS = {k for k, v in EVAL_METHOD.items() if v == "code"}
 SWE_DATASETS = {k for k, v in EVAL_METHOD.items() if v == "swe"}

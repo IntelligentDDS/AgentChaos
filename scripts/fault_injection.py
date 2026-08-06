@@ -774,14 +774,95 @@ def _build_experiments() -> List[dict]:
             n_pos += 1
     logger.info(f"[FaultMatrix] added {n_pos} position experiments")
 
+    # (4) Reviewer-B-Q2: parameter-sensitivity sweep on llm_truncate.
+    #     intermittent: p ∈ {0.1, 0.3, 0.5} — STRATEGIES already covers p=0.3.
+    #     burst:        n ∈ {1, 3, 5}      — STRATEGIES already covers n=3.
+    #     We register the four extra variants here so they appear in
+    #     EXPERIMENT_INDEX and can be selected via --fault_name.
+    _SWEEP_BASE_NAME = "llm_truncate"
+    _sweep_base_spec = {n: s for n, s in LLM_FAULT_BASES}.get(_SWEEP_BASE_NAME)
+    n_sweep = 0
+    if _sweep_base_spec is not None:
+        sweep_variants = [
+            ("intermittent_p010", {"max_count": sys.maxsize, "probability": 0.1}),
+            ("intermittent_p050", {"max_count": sys.maxsize, "probability": 0.5}),
+            ("burst_n1",          {"max_count": 1,           "probability": 1.0}),
+            ("burst_n5",          {"max_count": 5,           "probability": 1.0}),
+        ]
+        for variant_suffix, params in sweep_variants:
+            spec = copy.deepcopy(_sweep_base_spec)
+            spec.max_count = params["max_count"]
+            spec.probability = params["probability"]
+            spec.description = f"{_sweep_base_spec.description} [sweep {variant_suffix}]"
+            experiments.append(
+                {"name": f"{_SWEEP_BASE_NAME}_{variant_suffix}", "faults": [spec]}
+            )
+            n_sweep += 1
+    logger.info(f"[FaultMatrix] added {n_sweep} parameter-sweep experiments (Reviewer-B-Q2)")
+
     logger.info(
-        f"[FaultMatrix] total: {len(experiments)} experiments ({n_matrix} matrix + {len(COMPOUND_BASES)} compound + {n_pos} position)"
+        f"[FaultMatrix] total: {len(experiments)} experiments ({n_matrix} matrix + {len(COMPOUND_BASES)} compound + {n_pos} position + {n_sweep} sweep)"
     )
     return experiments
 
 
 EXPERIMENTS = _build_experiments()
 EXPERIMENT_INDEX = {exp["name"]: exp for exp in EXPERIMENTS}
+
+
+def _load_extra_experiments_from_env() -> int:
+    """Opt-in: merge extra experiments from a sidecar JSON pointed to by the env
+    FAULT_EXTRA_JSON. Runs at import time in EVERY process (including runner
+    subprocesses), so experiments defined by an external driver become visible to
+    get_experiment(). When the env is unset this is a no-op and default behavior
+    is identical.
+
+    Sidecar JSON schema:
+      {"experiments": [
+         {"name": "llm_error_intermittent_p010",
+          "faults": [ {FaultSpec field dict}, ... ]},
+         ...
+      ]}
+    Each fault dict is passed straight to FaultSpec(**dict); unknown keys raise,
+    which we surface loudly rather than silently dropping the experiment.
+    """
+    path = os.getenv("FAULT_EXTRA_JSON", "").strip()
+    if not path:
+        return 0
+    if not os.path.isfile(path):
+        logger.error(f"[FaultExtra] FAULT_EXTRA_JSON set but file not found: {path}")
+        return 0
+    try:
+        with open(path) as f:
+            payload = json.load(f)
+    except Exception as e:
+        logger.error(f"[FaultExtra] failed to read/parse {path}: {e}")
+        return 0
+    added = 0
+    for exp in payload.get("experiments", []):
+        name = exp.get("name")
+        if not name:
+            logger.warning(f"[FaultExtra] experiment missing 'name', skipping: {exp}")
+            continue
+        specs = []
+        try:
+            for fd in exp.get("faults", []):
+                specs.append(FaultSpec(**fd))
+        except Exception as e:
+            logger.error(f"[FaultExtra] bad FaultSpec fields for '{name}': {e} | fields={exp.get('faults')}")
+            continue
+        # Do NOT clobber a built-in name silently; warn if it collides.
+        if name in EXPERIMENT_INDEX:
+            logger.warning(f"[FaultExtra] '{name}' already exists — overriding with sidecar version")
+        entry = {"name": name, "faults": specs}
+        EXPERIMENT_INDEX[name] = entry
+        EXPERIMENTS.append(entry)
+        added += 1
+    logger.info(f"[FaultExtra] merged {added} extra experiment(s) from {path}")
+    return added
+
+
+_load_extra_experiments_from_env()
 
 
 def get_experiment(name: str) -> dict:
